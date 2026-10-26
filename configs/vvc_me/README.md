@@ -20,7 +20,7 @@ VTM のログ ──(vvc_tracegen.gen_gem5_trace)──▶ <seq>_gem5.bin ──
 | `configs/vvc_me/summarize.py` | 結果を置換ポリシごとの比較表にする |
 | `configs/vvc_me/tests/test_vvc_me.py` | テスト |
 | (親リポジトリ) `tracegen/` (`vvc_tracegen.gen_gem5_trace`) | VTM のログ → gem5 用トレース。提案手法の予測 (`vvc_tracegen.predictor`) もここ |
-| (親リポジトリ) `MemoryAccessHeatmapGenerator/gem5_reference.py` | gem5 のミス数を Python で再現する参照実装 (照合用) |
+| (親リポジトリ) `tracegen/` (`vvc_tracegen.cachesim`) | gem5 のミス数を Python で再現する参照実装 (照合用) |
 
 ## 1. ビルド
 
@@ -162,7 +162,7 @@ python3 -m unittest discover -s configs/vvc_me/tests -v
 実データでの照合は、stage を全部 IME にしたトレースを逐次 (`--max-outstanding 1 1`) に流し、親リポジトリの参照実装と比べる:
 
 ```bash
-uv run --project MemoryAccessHeatmapGenerator python MemoryAccessHeatmapGenerator/gem5_reference.py \
+uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.cachesim \
     <trace> --capacity 3MiB --assoc 12 [--policy mv --quant-bits 5]
 ```
 
