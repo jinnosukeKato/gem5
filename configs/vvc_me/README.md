@@ -4,7 +4,7 @@
 参照キャッシュの置換ポリシ (LRU / OPT / 提案手法) を DDR4 込みで比較するための一式。
 
 ```
-VTM のログ ──(address_trace.py)──▶ <seq>_gem5.bin ──▶ PipelinedTracePlayer ─▶ Cache ─▶ SystemXBar ─▶ MemCtrl (DDR4_2400_16x4)
+VTM のログ ──(vvc_tracegen.gen_gem5_trace)──▶ <seq>_gem5.bin ──▶ PipelinedTracePlayer ─▶ Cache ─▶ SystemXBar ─▶ MemCtrl (DDR4_2400_16x4)
  <seq>.bin, <seq>_mv.bin                                  (src/vvc_me)        置換ポリシ: LRURP / MeOptRP / MeMotionRP
 ```
 
@@ -19,7 +19,7 @@ VTM のログ ──(address_trace.py)──▶ <seq>_gem5.bin ──▶ Pipelin
 | `configs/vvc_me/me_trace.py` | トレースの読み書き (標準ライブラリだけ) |
 | `configs/vvc_me/summarize.py` | 結果を置換ポリシごとの比較表にする |
 | `configs/vvc_me/tests/test_vvc_me.py` | テスト |
-| (親リポジトリ) `MemoryAccessHeatmapGenerator/address_trace.py` | VTM のログ → gem5 用トレース |
+| (親リポジトリ) `tracegen/` (`vvc_tracegen.gen_gem5_trace`) | VTM のログ → gem5 用トレース。提案手法の予測 (`vvc_tracegen.predictor`) もここ |
 | (親リポジトリ) `MemoryAccessHeatmapGenerator/gem5_reference.py` | gem5 のミス数を Python で再現する参照実装 (照合用) |
 
 ## 1. ビルド
@@ -37,11 +37,11 @@ scons build/NULL/gem5.opt -j 8      # CPU のモデルは使わないので NULL
 # 6 本まとめて (エンコード済みなら)
 ./scripts/zoo-script/run_pipeline.sh --skip-encode --skip-heatmap   # CAL なら scripts/cal-script/run_pipeline.sh -j 6
 # 1 本だけ
-uv run --project MemoryAccessHeatmapGenerator python MemoryAccessHeatmapGenerator/address_trace.py \
+uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_trace \
     build/s201.bin --mv-log build/s201_mv.bin -o build/s201_gem5.bin
 ```
 
-| `address_trace.py` の引数 | 既定 | 意味 |
+| `gen_gem5_trace` の引数 | 既定 | 意味 |
 |---|---|---|
 | `log_file` | (必須) | VTM のメモリアクセスログ (`<seq>.bin`) |
 | `--mv-log` | なし | 動きベクトルログ (`<seq>_mv.bin`)。省略すると予測は幾何だけ |
@@ -143,7 +143,7 @@ DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ�
 
 ### 注意: OPT の基準の順番
 - プレイヤーは IME と FME から 1 サイクルに 1 件ずつ出すので、キャッシュには **スロット内で IME と FME が交互に** 届く
-- そのため `address_trace.py` は既定 (`--order interleave`) で、スロット内の IME と FME を 1 件ずつ交互に並べ、
+- そのため `gen_gem5_trace` は既定 (`--order interleave`) で、スロット内の IME と FME を 1 件ずつ交互に並べ、
   この並びを論理順として `seq` と `opt_next_acc` を計算する
 - 「IME を全部 → FME を全部」の並び (`--order stage`) で作ったトレースで OPT を並列に走らせると、
   すぐ後に FME が読むラインを「遠い」と見なして追い出し、**LRU より悪くなる** (s210・768KiB で DRAM 読み出しが LRU の約 2 倍)
