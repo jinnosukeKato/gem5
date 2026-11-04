@@ -48,7 +48,6 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_tr
 | `-o` | (必須) | 出力 (`<seq>_gem5.bin`) |
 | `--margin` | 32 | 予測の探索窓のマージン [画素] |
 | `--motion-threshold` | 0 | これより小さい動きは補正しない [画素] |
-| `--mv-agg` | mean | CTU ごとの動きの代表値 (`mean` / `median`) |
 | `--order` | interleave | スロット内の並び (= OPT の論理順)。`interleave`: IME と FME を 1 件ずつ交互 / `stage`: IME を全部 → FME を全部 |
 
 ### トレースの形式 (29B / レコード、詰め物なし、リトルエンディアン)
