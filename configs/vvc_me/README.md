@@ -67,7 +67,6 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_tr
 build/NULL/gem5.opt -d m5out/s201_3MiB_lru configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB
 build/NULL/gem5.opt -d m5out/s201_3MiB_opt configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl opt
 build/NULL/gem5.opt -d m5out/s201_3MiB_mv  configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl mv
-build/NULL/gem5.opt -d m5out/s201_3MiB_mv5 configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl mv --quant-bits 5
 
 # グラフは親リポジトリの scripts/plot_gem5_summary.py で summary.csv から描く
 #   uv run ../scripts/plot_gem5_summary.py m5out/summary.csv -o m5out/plots
@@ -89,8 +88,6 @@ build/NULL/gem5.opt -d m5out/s201_3MiB_mv5 configs/vvc_me/run.py --trace ../buil
 | `--max-outstanding IME FME` | 16 16 | ステージごとの未完了の上限 (出したがまだ返っていない要求の数) |
 | `--issue-width IME FME` | 1 1 | ステージごとの 1 サイクルの発行数 (1 件 = 64B) |
 | `--repl` | lru | 置換ポリシ: `lru` / `plru` (Tree-PLRU) / `srrip` / `brrip` / `drrip` (gem5 組み込み。RRPV 2 ビット、ヒットで 0、BRRIP の遠い挿入は 97%、DRRIP は見本 32 セットずつのデュエリング) / `opt` / `mv` |
-| `--quant-bits` | 0 | mv: 距離のタグのビット数 (0 = 量子化なし) |
-| `--mantissa-bits` | 2 | mv: 浮動小数点風の量子化の仮数のビット数 |
 | `--no-protect` | (保護あり) | mv: 直前のスロットまでに触ったラインを保護しない |
 
 DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ、行 8KB)、`addr_mapping = RoRaBaCoCh`、1 チャネル、データは保持しない (`null`)。
@@ -131,14 +128,12 @@ DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ�
 |---|---|
 | 直前のスロットまでに触った (`protect_recent`) | 0 (最も近い扱い) |
 | 予測なし / 予測したスロットを過ぎた | 最大 |
-| それ以外 | d = 予測スロット − 現在のスロット。`quant_bits > 0` なら d を浮動小数点風 (指数 + 仮数 `mantissa_bits` ビット) の `quant_bits` ビットに量子化 |
+| それ以外 | d = 予測スロット − 現在のスロット |
 
 | パラメータ (`MeMotionRP`) | 既定 | 意味 |
 |---|---|---|
 | `player` | (必須) | 現在のスロットを返すプレイヤー |
 | `protect_recent` | True | 直前のスロットまでに触ったラインを保護する |
-| `quant_bits` | 0 | 距離のタグのビット数 (0 = 量子化なし、2〜32) |
-| `mantissa_bits` | 2 | 仮数のビット数 (`quant_bits` より小さく) |
 
 ### 注意: OPT の基準の順番
 - プレイヤーは IME と FME から 1 サイクルに 1 件ずつ出すので、キャッシュには **スロット内で IME と FME が交互に** 届く
@@ -162,7 +157,7 @@ python3 -m unittest discover -s configs/vvc_me/tests -v
 
 ```bash
 uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.cachesim \
-    <trace> --capacity 3MiB --assoc 12 [--policy mv --quant-bits 5]
+    <trace> --capacity 3MiB --assoc 12 [--policy mv]
 ```
 
-(s201・3MiB で LRU / OPT / 提案手法 (量子化なし・5 ビット) のミス数が gem5 と完全に一致することを確認済み)
+(s201・3MiB で LRU / OPT / 提案手法のミス数が gem5 と完全に一致することを確認済み)

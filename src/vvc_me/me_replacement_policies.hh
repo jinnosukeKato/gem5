@@ -63,8 +63,7 @@ class MeOpt : public Base
  *   - 直前のスロットまでに触ったライン (protect_recent): 0 (最も近い扱い。同じ CTU の FME や
  *     隣の CTU の再利用は予測の対象外のため)
  *   - 予測なし / 予測したスロットを過ぎた: 最大
- *   - それ以外: d = 予測スロット - 現在のスロット。quant_bits > 0 なら d を
- *     浮動小数点風 (指数 + 仮数 mantissa_bits ビット) の quant_bits ビットの符号に量子化する
+ *   - それ以外: d = 予測スロット - 現在のスロット
  * 同じスコアなら、最後に触ったのが古い方を追い出す。
  * 現在のスロットは player (PipelinedTracePlayer) から取る。
  */
@@ -97,9 +96,6 @@ class MeMotion : public Base
         override;
     std::shared_ptr<ReplacementData> instantiateEntry() override;
 
-    /** 距離 d [スロット] の量子化 (quant_bits ビットの符号。最大値は「予測なし / 過ぎた」用に空けておく) */
-    static uint64_t quantize(uint64_t d, unsigned bits, unsigned mantissa);
-
   private:
     void update(const std::shared_ptr<ReplacementData>& replacement_data,
         const PacketPtr pkt) const;
@@ -108,8 +104,6 @@ class MeMotion : public Base
 
     PipelinedTracePlayer *player;
     const bool protectRecent;
-    const unsigned quantBits;
-    const unsigned mantissaBits;
 };
 
 } // namespace replacement_policy

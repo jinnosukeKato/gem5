@@ -211,19 +211,10 @@ class Gem5PlayerTest(Gem5TestBase):
 # ---------------------------------------------------------------------------
 # 置換ポリシ (OPT / 提案手法)
 # ---------------------------------------------------------------------------
-def quantize(d: int, bits: int, mantissa: int) -> int:
-    """MeMotion::quantize と同じ"""
-    top = (1 << bits) - 1
-    v = d + 1
-    e = v.bit_length() - 1
-    code = v - 1 if e < mantissa else ((e - mantissa + 1) << mantissa) | ((v >> (e - mantissa)) & ((1 << mantissa) - 1))
-    return min(code, top - 1)
-
-
-def reference_misses(recs, n_sets, ways, policy, protect=True, quant_bits=0, mantissa=2):
+def reference_misses(recs, n_sets, ways, policy, protect=True):
     """MeOptRP / MeMotionRP / LRU と同じ規則のセットアソシアティブ・キャッシュ (逐次)"""
     sets = [dict() for _ in range(n_sets)]  # line -> [last_t, last_slot, val]
-    worst = (1 << quant_bits) - 1 if quant_bits else float("inf")
+    worst = float("inf")
     misses = 0
     for t, r in enumerate(recs):
         line = r.addr // LINE_BYTES
@@ -243,7 +234,7 @@ def reference_misses(recs, n_sets, ways, policy, protect=True, quant_bits=0, man
                         return 0
                     if v == NO_PRED or v < now:
                         return worst
-                    return quantize(v - now, quant_bits, mantissa) if quant_bits else v - now
+                    return v - now
                 victim = max(st, key=lambda k: (score(st[k]), -st[k][0]))
                 del st[victim]
         st[line] = [t, now, val]
@@ -284,7 +275,7 @@ class Gem5PolicyTest(Gem5TestBase):
     def test_motion_matches_reference(self):
         for seed in range(3):
             recs = self.random_records(seed)
-            for extra, kw in (((), {}), (("--quant-bits", "5"), {"quant_bits": 5}), (("--no-protect",), {"protect": False})):
+            for extra, kw in (((), {}), (("--no-protect",), {"protect": False})):
                 got = self.check_policy(recs, "mv", extra)
                 self.assertEqual(got, reference_misses(recs, N_SETS, SMALL_CACHE[1], "mv", **kw), f"seed {seed} {extra}")
 
@@ -304,12 +295,6 @@ class Gem5PolicyTest(Gem5TestBase):
         recs2 += [TraceRecord(5, IME, lines[ways], NO_NEXT, 1000, ways), TraceRecord(6, IME, lines[0], NO_NEXT, 1000, ways + 1)]
         self.assertEqual(self.check_policy(recs2, "mv", ["--no-protect"]), ways + 1)  # ライン 0 は残る
         self.assertEqual(self.check_policy(recs2, "lru"), ways + 2)
-
-    def test_quantize_monotone_and_capped(self):
-        for bits, m in ((4, 1), (5, 2), (6, 3)):
-            codes = [quantize(d, bits, m) for d in range(5000)]
-            self.assertTrue(all(a <= b for a, b in zip(codes, codes[1:])))
-            self.assertEqual(max(codes), (1 << bits) - 2)
 
 
 if __name__ == "__main__":

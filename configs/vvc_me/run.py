@@ -14,7 +14,7 @@ PipelinedTracePlayer で動き探索の参照読み出しを再生し、参照�
 使い方 (gem5 のディレクトリで):
   build/NULL/gem5.opt configs/vvc_me/run.py --trace trace.bin
   build/NULL/gem5.opt -d m5out/s201_3MiB configs/vvc_me/run.py --trace s201.bin --cache-size 3MiB
-  build/NULL/gem5.opt configs/vvc_me/run.py --trace s201.bin --repl mv --quant-bits 5
+  build/NULL/gem5.opt configs/vvc_me/run.py --trace s201.bin --repl mv
 """
 
 import argparse
@@ -68,8 +68,6 @@ def parse_args():
         help="置換ポリシ: lru / plru (Tree-PLRU) / srrip / brrip / drrip (RRPV 2 ビット、ヒットで 0) / "
         "opt (論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
     )
-    p.add_argument("--quant-bits", type=int, default=0, help="mv: 距離のタグのビット数 (0 = 量子化なし)")
-    p.add_argument("--mantissa-bits", type=int, default=2, help="mv: 浮動小数点風の量子化の仮数のビット数")
     p.add_argument("--no-protect", action="store_true", help="mv: 直前のスロットまでに触ったラインを保護しない")
     return p.parse_args()
 
@@ -99,8 +97,6 @@ def make_replacement_policy(args, player):
     return MeMotionRP(
         player=player,
         protect_recent=not args.no_protect,
-        quant_bits=args.quant_bits,
-        mantissa_bits=args.mantissa_bits,
     )
 
 

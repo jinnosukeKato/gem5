@@ -114,36 +114,9 @@ MeOpt::instantiateEntry()
 MeMotion::MeMotion(const Params &p)
     : Base(p),
       player(p.player),
-      protectRecent(p.protect_recent),
-      quantBits(p.quant_bits),
-      mantissaBits(p.mantissa_bits)
+      protectRecent(p.protect_recent)
 {
     fatal_if(!player, "MeMotionRP needs player (PipelinedTracePlayer)");
-    fatal_if(quantBits > 0 && (quantBits < 2 || quantBits > 32),
-             "quant_bits must be 0 (no quantization) or 2..32");
-    fatal_if(quantBits > 0 && mantissaBits >= quantBits,
-             "mantissa_bits must be smaller than quant_bits");
-}
-
-uint64_t
-MeMotion::quantize(uint64_t d, unsigned bits, unsigned mantissa)
-{
-    // replacement_sim.py の _class_of (mode 4) と同じ:
-    //   v = d + 1 の指数 e と上位 mantissa ビットの仮数で符号化し、最大値 (top) は空けておく
-    const uint64_t top = (uint64_t(1) << bits) - 1;
-    const uint64_t v = d + 1;
-    unsigned e = 0;
-    while ((v >> (e + 1)) > 0) {
-        e++;
-    }
-    uint64_t code;
-    if (e < mantissa) {
-        code = v - 1;
-    } else {
-        code = (uint64_t(e - mantissa + 1) << mantissa) |
-               ((v >> (e - mantissa)) & ((uint64_t(1) << mantissa) - 1));
-    }
-    return code < top - 1 ? code : top - 1;
 }
 
 uint32_t
@@ -155,16 +128,14 @@ MeMotion::now() const
 uint64_t
 MeMotion::score(const MeMotionReplData &d, uint32_t cur) const
 {
-    const uint64_t worst = quantBits ? (uint64_t(1) << quantBits) - 1
-                                     : std::numeric_limits<uint64_t>::max();
+    const uint64_t worst = std::numeric_limits<uint64_t>::max();
     if (protectRecent && uint64_t(d.lastSlot) + 1 >= cur) {
         return 0; // 直前のスロットまでに触ったライン
     }
     if (d.predSlot == ME_NO_PRED || d.predSlot < cur) {
         return worst; // 予測なし / 予測したスロットを過ぎた
     }
-    const uint64_t dist = d.predSlot - cur;
-    return quantBits ? quantize(dist, quantBits, mantissaBits) : dist;
+    return d.predSlot - cur;
 }
 
 void

@@ -20,5 +20,3 @@ class MeMotionRP(BaseReplacementPolicy):
 
     player = Param.PipelinedTracePlayer("Trace player that provides the current pipeline slot")
     protect_recent = Param.Bool(True, "Treat lines touched in the previous slot or later as the nearest")
-    quant_bits = Param.Unsigned(0, "Bits of the quantized distance tag (0 = no quantization)")
-    mantissa_bits = Param.Unsigned(2, "Mantissa bits of the float-like quantization")
