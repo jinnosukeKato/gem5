@@ -88,7 +88,7 @@ build/NULL/gem5.opt -d m5out/s201_3MiB_mv5 configs/vvc_me/run.py --trace ../buil
 | `--tgts-per-mshr` | 8 | 1 つの MSHR に合流できる要求の数 |
 | `--max-outstanding IME FME` | 16 16 | ステージごとの未完了の上限 (出したがまだ返っていない要求の数) |
 | `--issue-width IME FME` | 1 1 | ステージごとの 1 サイクルの発行数 (1 件 = 64B) |
-| `--repl` | lru | 置換ポリシ: `lru` / `opt` / `mv` |
+| `--repl` | lru | 置換ポリシ: `lru` / `plru` (Tree-PLRU) / `srrip` / `brrip` / `drrip` (gem5 組み込み。RRPV 2 ビット、ヒットで 0、BRRIP の遠い挿入は 97%、DRRIP は見本 32 セットずつのデュエリング) / `opt` / `mv` |
 | `--quant-bits` | 0 | mv: 距離のタグのビット数 (0 = 量子化なし) |
 | `--mantissa-bits` | 2 | mv: 浮動小数点風の量子化の仮数のビット数 |
 | `--no-protect` | (保護あり) | mv: 直前のスロットまでに触ったラインを保護しない |

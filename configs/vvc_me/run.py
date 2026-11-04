@@ -9,7 +9,7 @@ PipelinedTracePlayer で動き探索の参照読み出しを再生し、参照�
     768KiB / 3MiB / 12MiB は 12 ウェイなら 1024 / 4096 / 16384 セットになる
   * DRAM は RoRaBaCoCh の 1 チャネル。トレースのアドレスはこの配置を前提に作る
   * DRAM のデータは保持しない (null = True)。タイミングと統計だけを見る
-  * 置換ポリシは --repl で選ぶ (lru / opt / mv)。詳しくは configs/vvc_me/README.md
+  * 置換ポリシは --repl で選ぶ (lru / plru / srrip / brrip / drrip / opt / mv)。詳しくは configs/vvc_me/README.md
 
 使い方 (gem5 のディレクトリで):
   build/NULL/gem5.opt configs/vvc_me/run.py --trace trace.bin
@@ -21,7 +21,9 @@ import argparse
 
 import m5
 from m5.objects import (
+    BRRIPRP,
     DDR4_2400_16x4,
+    DRRIPRP,
     AddrRange,
     Cache,
     LRURP,
@@ -30,15 +32,20 @@ from m5.objects import (
     MeOptRP,
     PipelinedTracePlayer,
     Root,
+    RRIPRP,
     SrcClockDomain,
     System,
     SystemXBar,
+    TreePLRURP,
     VoltageDomain,
 )
 
 LINE_BYTES = 64
 # DDR4_2400_16x4 の 1 チャネルの容量 (1GiB/チップ × 16 チップ × 2 ランク)
 DRAM_CHANNEL_SIZE = "32GiB"
+# DRRIP のセットデュエリング: 各ポリシの見本のセットを 32 個ずつ置く (Jaleel et al., ISCA 2010)
+DRRIP_DUELING_SETS = 32
+REPL_POLICIES = ["lru", "plru", "srrip", "brrip", "drrip", "opt", "mv"]
 
 
 def parse_args():
@@ -56,9 +63,10 @@ def parse_args():
     p.add_argument("--issue-width", type=int, nargs=2, default=[1, 1], metavar=("IME", "FME"))
     p.add_argument(
         "--repl",
-        choices=["lru", "opt", "mv"],
+        choices=REPL_POLICIES,
         default="lru",
-        help="置換ポリシ: lru / opt (論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
+        help="置換ポリシ: lru / plru (Tree-PLRU) / srrip / brrip / drrip (RRPV 2 ビット、ヒットで 0) / "
+        "opt (論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
     )
     p.add_argument("--quant-bits", type=int, default=0, help="mv: 距離のタグのビット数 (0 = 量子化なし)")
     p.add_argument("--mantissa-bits", type=int, default=2, help="mv: 浮動小数点風の量子化の仮数のビット数")
@@ -69,6 +77,23 @@ def parse_args():
 def make_replacement_policy(args, player):
     if args.repl == "lru":
         return LRURP()
+    if args.repl == "plru":
+        return TreePLRURP()
+    # RRIP 系は論文の既定 (RRPV 2 ビット、ヒットで RRPV = 0 の HP 版)。BRRIP は 1/32 ≒ 3% だけ「近い」で挿入する
+    if args.repl == "srrip":
+        return RRIPRP(num_bits=2, hit_priority=True)
+    if args.repl == "brrip":
+        return BRRIPRP(num_bits=2, hit_priority=True, btp=3)
+    if args.repl == "drrip":
+        from m5.util.convert import toMemorySize
+
+        entries = toMemorySize(args.cache_size) // LINE_BYTES
+        return DRRIPRP(
+            constituency_size=entries // DRRIP_DUELING_SETS,
+            team_size=args.assoc,
+            replacement_policy_a=BRRIPRP(num_bits=2, hit_priority=True, btp=3),
+            replacement_policy_b=RRIPRP(num_bits=2, hit_priority=True),
+        )
     if args.repl == "opt":
         return MeOptRP()
     return MeMotionRP(
