@@ -62,6 +62,20 @@ def parse_args():
     p.add_argument("--max-outstanding", type=int, nargs=2, default=[16, 16], metavar=("IME", "FME"))
     p.add_argument("--issue-width", type=int, nargs=2, default=[1, 1], metavar=("IME", "FME"))
     p.add_argument(
+        "--slot-cycles",
+        type=int,
+        default=0,
+        help="1 スロットの実時間の予算 [cycle]。0: 日程なし (前のスロットが終わったらすぐ次へ)。"
+        ">0: スロット k を max(k × この値, 前のスロットの終わり) に始め、締め切り = 実際の開始 + この値 "
+        "として締め切りミス率を測る",
+    )
+    p.add_argument(
+        "--truncate",
+        action="store_true",
+        help="--slot-cycles のとき、締め切りでスロットを打ち切り、まだ出していない要求を捨てる "
+        "(既定は打ち切らず、締め切りの後に返った要求を数えるだけ)",
+    )
+    p.add_argument(
         "--repl",
         choices=REPL_POLICIES,
         default="lru",
@@ -128,6 +142,8 @@ def build_system(args) -> System:
         trace_file=args.trace,
         max_outstanding=args.max_outstanding,
         issue_width=args.issue_width,
+        slot_cycles=args.slot_cycles,
+        truncate=args.truncate,
     )
 
     system.refcache = Cache(

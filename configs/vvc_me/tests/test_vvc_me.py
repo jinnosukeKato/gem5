@@ -208,6 +208,71 @@ class Gem5PlayerTest(Gem5TestBase):
         self.assertIn("power of two", log)
 
 
+@unittest.skipUnless(GEM5.exists(), f"gem5 binary not found: {GEM5}")
+class Gem5DeadlineTest(Gem5TestBase):
+    """--slot-cycles: 実時間の日程でスロットを始め、締め切りで打ち切る"""
+
+    CLOCK_TICKS = 1667  # 600MHz の 1 サイクル [tick]
+
+    def deadline_counts(self, st):
+        get = lambda k: st.get(f"system.player.{k}::IME", 0) + st.get(f"system.player.{k}::FME", 0)
+        return get("deadlineOnTime"), get("deadlineLate"), get("deadlineDropped")
+
+    def test_without_schedule_all_on_time(self):
+        acc = [(0, IME, 0x0), (1, IME, 0x40), (2, FME, 0x80)]
+        code, log, st = self.run_gem5(acc)
+        self.assert_ok(code, log)
+        self.assertEqual(self.deadline_counts(st), (3, 0, 0))
+        self.assertEqual(st["system.player.slotsTruncated"], 0)
+
+    def test_slots_start_on_schedule(self):
+        # 予算に十分な余裕があれば全部締め切りに間に合い、スロット k は k × 予算 の時刻に始まる
+        period = 5000
+        acc = [(k, IME, k * LINE_BYTES) for k in range(4)]
+        code, log, st = self.run_gem5(acc, extra=["--slot-cycles", str(period)])
+        self.assert_ok(code, log)
+        self.assertEqual(self.deadline_counts(st), (4, 0, 0))
+        self.assertEqual(st["system.player.slots"], 4)
+        self.assertEqual(st["system.player.slotsTruncated"], 0)
+        # 最後のスロット (k = 3) は 3 × 予算 より前には始まらない
+        self.assertGreaterEqual(st["simTicks"], 3 * period * self.CLOCK_TICKS)
+        self.assertLess(st["simTicks"], 4 * period * self.CLOCK_TICKS)
+
+    def test_late_slot_is_not_cut_off_and_delay_is_not_carried(self):
+        # 打ち切らない (既定): スロット 0 は予算を超えるが要求は全部出す。超えた分は late。
+        # スロット 1 は スロット 0 が終わり次第始まり、締め切りは自分の開始から測るので間に合う
+        period = 300
+        acc = [(0, IME, i * 4096) for i in range(40)] + [(1, IME, 0x80000)]
+        code, log, st = self.run_gem5(acc, extra=["--slot-cycles", str(period), "--max-outstanding", "1", "1"])
+        self.assert_ok(code, log)
+        on_time, late, dropped = self.deadline_counts(st)
+        self.assertEqual(dropped, 0)
+        self.assertEqual(on_time + late, len(acc))
+        self.assertGreater(late, 0)
+        self.assertEqual(st["system.player.slotsOverBudget"], 1)  # スロット 0 だけ
+        self.assertEqual(st["system.player.slotsTruncated"], 0)
+        self.assertEqual(st["system.refcache.demandAccesses::total"], len(acc))
+
+    def test_deadline_cuts_off_slot(self):
+        # 未完了 1 本で DRAM から 40 本読むスロットは 300 サイクルでは終わらない → 打ち切り。
+        # 出せなかった要求は dropped、出したが返っていない要求は late。次のスロットは日程どおりに始まり間に合う
+        period = 300
+        acc = [(0, IME, i * 4096) for i in range(40)] + [(1, IME, 0x80000)]
+        code, log, st = self.run_gem5(
+            acc, extra=["--slot-cycles", str(period), "--max-outstanding", "1", "1", "--truncate"]
+        )
+        self.assert_ok(code, log)
+        on_time, late, dropped = self.deadline_counts(st)
+        self.assertEqual(on_time + late + dropped, len(acc))
+        self.assertGreater(dropped, 0)
+        self.assertEqual(late, 1)  # 締め切りの時点で 1 本だけ出ていた
+        self.assertEqual(st["system.player.slotsTruncated"], 1)
+        self.assertEqual(st["system.player.slots"], 2)
+        # 打ち切った要求はキャッシュに届かない
+        self.assertEqual(st["system.refcache.demandAccesses::total"], on_time + late)
+        self.assertEqual(st["system.player.requests::IME"], on_time + late)
+
+
 # ---------------------------------------------------------------------------
 # 置換ポリシ (OPT / 提案手法)
 # ---------------------------------------------------------------------------
