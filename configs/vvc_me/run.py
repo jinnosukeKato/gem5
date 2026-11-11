@@ -4,6 +4,7 @@ PipelinedTracePlayer で動き探索の参照読み出しを再生し、参照�
 
 構成:
   PipelinedTracePlayer --> Cache (参照キャッシュ) --> SystemXBar --> MemCtrl (DDR4_2400_16x4)
+  (--no-cache: PipelinedTracePlayer --> SystemXBar --> MemCtrl。比較用のバッファ型の DRAM の読み出し)
 
   * キャッシュのセット数 (size / 64B / assoc) は 2 のべき乗である必要がある (gem5 の制約)。
     768KiB / 3MiB / 12MiB は 12 ウェイなら 1024 / 4096 / 16384 セットになる
@@ -82,6 +83,12 @@ def parse_args():
         help="置換ポリシ: lru / plru (Tree-PLRU) / srrip / brrip / drrip (RRPV 2 ビット、ヒットで 0) / "
         "opt (論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
     )
+    p.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="参照キャッシュを置かず、プレイヤーを直接バスにつなぐ (比較用のバッファ型が帯を埋める DRAM の読み出し。"
+        "scripts/buffer_trace.py のトレースで使う。--cache-size などは無視する)",
+    )
     p.add_argument("--no-protect", action="store_true", help="mv: 直前のスロットまでに触ったラインを保護しない")
     return p.parse_args()
 
@@ -130,7 +137,8 @@ def check_sets(size: str, assoc: int) -> None:
 
 
 def build_system(args) -> System:
-    check_sets(args.cache_size, args.assoc)
+    if not args.no_cache:
+        check_sets(args.cache_size, args.assoc)
 
     system = System()
     system.clk_domain = SrcClockDomain(clock=args.clock, voltage_domain=VoltageDomain())
@@ -146,20 +154,22 @@ def build_system(args) -> System:
         truncate=args.truncate,
     )
 
-    system.refcache = Cache(
-        size=args.cache_size,
-        assoc=args.assoc,
-        tag_latency=args.tag_latency,
-        data_latency=args.data_latency,
-        response_latency=args.response_latency,
-        mshrs=args.mshrs,
-        tgts_per_mshr=args.tgts_per_mshr,
-        replacement_policy=make_replacement_policy(args, system.player),
-    )
-    system.player.port = system.refcache.cpu_side
-
     system.membus = SystemXBar()
-    system.refcache.mem_side = system.membus.cpu_side_ports
+    if args.no_cache:
+        system.player.port = system.membus.cpu_side_ports
+    else:
+        system.refcache = Cache(
+            size=args.cache_size,
+            assoc=args.assoc,
+            tag_latency=args.tag_latency,
+            data_latency=args.data_latency,
+            response_latency=args.response_latency,
+            mshrs=args.mshrs,
+            tgts_per_mshr=args.tgts_per_mshr,
+            replacement_policy=make_replacement_policy(args, system.player),
+        )
+        system.player.port = system.refcache.cpu_side
+        system.refcache.mem_side = system.membus.cpu_side_ports
     system.system_port = system.membus.cpu_side_ports
 
     system.mem_ctrl = MemCtrl()
