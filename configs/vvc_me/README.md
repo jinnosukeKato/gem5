@@ -1,11 +1,11 @@
 # vvc_me: 動き探索の参照キャッシュの gem5 評価
 
 パイプライン化された VVC エンコーダの動き探索 (IME / FME) の参照読み出しを gem5 で再生し、
-参照キャッシュの置換ポリシ (LRU / OPT / 提案手法) を DDR4 込みで比較するための一式。
+参照キャッシュの置換ポリシ (LRU / 最適置換 / 提案手法) を DDR4 込みで比較するための一式。
 
 ```
 VTM のログ ──(vvc_tracegen.gen_gem5_trace)──▶ <seq>_gem5.bin ──▶ PipelinedTracePlayer ─▶ Cache ─▶ SystemXBar ─▶ MemCtrl (DDR4_2400_16x4)
- <seq>.bin, <seq>_mv.bin                                  (src/vvc_me)        置換ポリシ: LRURP / MeOptRP / MeMotionRP
+ <seq>.bin, <seq>_mv.bin                                  (src/vvc_me)        置換ポリシ: LRURP / MeMinRP / MeMotionRP
 ```
 
 ## ファイル
@@ -13,7 +13,7 @@ VTM のログ ──(vvc_tracegen.gen_gem5_trace)──▶ <seq>_gem5.bin ──
 | 場所 | 内容 |
 |---|---|
 | `src/vvc_me/pipelined_trace_player.{hh,cc}` | トレースプレイヤー (SimObject `PipelinedTracePlayer`) |
-| `src/vvc_me/me_replacement_policies.{hh,cc}` | 置換ポリシ `MeOptRP` (OPT) / `MeMotionRP` (提案手法) |
+| `src/vvc_me/me_replacement_policies.{hh,cc}` | 置換ポリシ `MeMinRP` (最適置換) / `MeMotionRP` (提案手法) |
 | `src/vvc_me/me_access_ext.hh` | トレースのレコード `TraceFormat` と、要求に付ける拡張 `MeAccessExtension` |
 | `configs/vvc_me/run.py` | 組み立てスクリプト |
 | `configs/vvc_me/me_trace.py` | トレースの読み書き (標準ライブラリだけ) |
@@ -48,7 +48,7 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_tr
 | `-o` | (必須) | 出力 (`<seq>_gem5.bin`) |
 | `--margin` | 32 | 予測の探索窓のマージン [画素] |
 | `--motion-threshold` | 0 | これより小さい動きは補正しない [画素] |
-| `--order` | interleave | スロット内の並び (= OPT の論理順)。`interleave`: IME と FME を 1 件ずつ交互 / `stage`: IME を全部 → FME を全部 |
+| `--order` | interleave | スロット内の並び (= 最適置換の論理順)。`interleave`: IME と FME を 1 件ずつ交互 / `stage`: IME を全部 → FME を全部 |
 
 ### トレースの形式 (29B / レコード、詰め物なし、リトルエンディアン)
 
@@ -57,9 +57,9 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_tr
 | `slot` | uint32 | パイプラインのスロット。スロット k で IME(CTU k) と FME(CTU k−1)。ファイルはこの昇順 |
 | `stage` | uint8 | 1 = IME, 2 = FME (VTM のログと同じ番号) |
 | `addr` | uint64 | 64B 境界のバイトアドレス (RoRaBaCoCh、8×6 画素のタイル、128×48 画素で 1 行) |
-| `opt_next_acc` | uint64 | OPT 用: 同じラインの次のアクセスの `seq` (なし = 2^64−1) |
+| `min_next_acc` | uint64 | 最適置換用: 同じラインの次のアクセスの `seq` (なし = 2^64−1) |
 | `mv_pred_next_slot` | uint32 | 提案手法用: 動きから予測した次の使用スロット (なし = 2^32−1) |
-| `seq` | uint32 | 通し番号 (OPT の基準になる論理順。既定ではスロット内で IME と FME が交互) |
+| `seq` | uint32 | 通し番号 (最適置換の基準になる論理順。既定ではスロット内で IME と FME が交互) |
 
 ## 3. 走らせる
 
@@ -72,7 +72,7 @@ build/NULL/gem5.opt -d m5out/s201_3MiB_mv  configs/vvc_me/run.py --trace ../buil
 #   uv run ../scripts/plot_gem5_summary.py m5out/summary.csv -o m5out/plots
 ```
 
-`summarize.py` はディレクトリ名 `<seq>_<容量>_<ポリシ>` を前提に、同じ `<seq>_<容量>` の `lru` / `opt` と比べる。
+`summarize.py` はディレクトリ名 `<seq>_<容量>_<ポリシ>` を前提に、同じ `<seq>_<容量>` の `lru` / `min` と比べる。
 
 ### run.py の引数
 
@@ -87,7 +87,7 @@ build/NULL/gem5.opt -d m5out/s201_3MiB_mv  configs/vvc_me/run.py --trace ../buil
 | `--tgts-per-mshr` | 8 | 1 つの MSHR に合流できる要求の数 |
 | `--max-outstanding IME FME` | 16 16 | ステージごとの未完了の上限 (出したがまだ返っていない要求の数) |
 | `--issue-width IME FME` | 1 1 | ステージごとの 1 サイクルの発行数 (1 件 = 64B) |
-| `--repl` | lru | 置換ポリシ: `lru` / `plru` (Tree-PLRU) / `srrip` / `brrip` / `drrip` (gem5 組み込み。RRPV 2 ビット、ヒットで 0、BRRIP の遠い挿入は 97%、DRRIP は見本 32 セットずつのデュエリング) / `opt` / `mv` |
+| `--repl` | lru | 置換ポリシ: `lru` / `plru` (Tree-PLRU) / `srrip` / `brrip` / `drrip` (gem5 組み込み。RRPV 2 ビット、ヒットで 0、BRRIP の遠い挿入は 97%、DRRIP は見本 32 セットずつのデュエリング) / `min` (最適置換) / `mv` |
 | `--no-protect` | (保護あり) | mv: 直前のスロットまでに触ったラインを保護しない |
 
 DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ、行 8KB)、`addr_mapping = RoRaBaCoCh`、1 チャネル、データは保持しない (`null`)。
@@ -119,7 +119,7 @@ DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ�
 | ポリシ | 使う値 | 追い出すライン |
 |---|---|---|
 | `LRURP` | 最後に触った時刻 | 最も古い |
-| `MeOptRP` (OPT) | `opt_next_acc` | 次のアクセスが最も遠い (同点は古い方)。**論理順を基準にしたセット内 Belady、バイパスなし** |
+| `MeMinRP` (最適置換) | `min_next_acc` | 次のアクセスが最も遠い (同点は古い方)。**論理順を基準にしたセット内 Belady、バイパスなし** |
 | `MeMotionRP` (提案手法) | `mv_pred_next_slot` と、触ったスロット | 次の表のスコアが最も大きい (同点は古い方) |
 
 `MeMotionRP` のスコア (現在のスロットは `player.currentSlot()`):
@@ -135,13 +135,13 @@ DRAM は `DDR4_2400_16x4` (2 ランク、16 バンク = 4 バンクグループ�
 | `player` | (必須) | 現在のスロットを返すプレイヤー |
 | `protect_recent` | True | 直前のスロットまでに触ったラインを保護する |
 
-### 注意: OPT の基準の順番
+### 注意: 最適置換の基準の順番
 - プレイヤーは IME と FME から 1 サイクルに 1 件ずつ出すので、キャッシュには **スロット内で IME と FME が交互に** 届く
 - そのため `gen_gem5_trace` は既定 (`--order interleave`) で、スロット内の IME と FME を 1 件ずつ交互に並べ、
-  この並びを論理順として `seq` と `opt_next_acc` を計算する
-- 「IME を全部 → FME を全部」の並び (`--order stage`) で作ったトレースで OPT を並列に走らせると、
+  この並びを論理順として `seq` と `min_next_acc` を計算する
+- 「IME を全部 → FME を全部」の並び (`--order stage`) で作ったトレースで最適置換を並列に走らせると、
   すぐ後に FME が読むラインを「遠い」と見なして追い出し、**LRU より悪くなる** (s210・768KiB で DRAM 読み出しが LRU の約 2 倍)
-- 交互の並びでも、実際の到着順とは完全には一致しない (レイテンシで前後する) ので、OPT は「論理順を基準にしたセット内 Belady」と定義する
+- 交互の並びでも、実際の到着順とは完全には一致しない (レイテンシで前後する) ので、最適置換は「論理順を基準にしたセット内 Belady」と定義する
 - `MeMotionRP` は要求の拡張 (`MeAccessExtension`) から予測を読む。拡張のない要求は「予測なし」として扱う
 
 ## 5. テストと照合
@@ -151,7 +151,7 @@ python3 -m unittest discover -s configs/vvc_me/tests -v
 ```
 
 - トレースの読み書き、プレイヤーの要求数・スロット数・異常入力、DRAM の行ヒット
-- LRU / OPT / 提案手法のミス数が、テスト内の参照モデルと一致すること (ランダムなトレース、逐次)
+- LRU / 最適置換 / 提案手法のミス数が、テスト内の参照モデルと一致すること (ランダムなトレース、逐次)
 
 実データでの照合は、stage を全部 IME にしたトレースを逐次 (`--max-outstanding 1 1`) に流し、親リポジトリの参照実装と比べる:
 
@@ -160,4 +160,4 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.cachesim \
     <trace> --capacity 3MiB --assoc 12 [--policy mv]
 ```
 
-(s201・3MiB で LRU / OPT / 提案手法のミス数が gem5 と完全に一致することを確認済み)
+(s201・3MiB で LRU / 最適置換 / 提案手法のミス数が gem5 と完全に一致することを確認済み)

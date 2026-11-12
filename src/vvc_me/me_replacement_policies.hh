@@ -11,7 +11,7 @@
 namespace gem5
 {
 
-struct MeOptRPParams;
+struct MeMinRPParams;
 struct MeMotionRPParams;
 class PipelinedTracePlayer;
 
@@ -19,14 +19,14 @@ namespace replacement_policy
 {
 
 /**
- * OPT (論理順を基準にしたセット内 Belady, バイパスなし)。
- * トレースの opt_next_acc (同じラインの次のアクセスの seq) が最も遠いラインを追い出す。
+ * 最適置換 (論理順を基準にしたセット内 Belady, バイパスなし)。
+ * トレースの min_next_acc (同じラインの次のアクセスの seq) が最も遠いラインを追い出す。
  * 次のアクセスがないライン同士は、最後に触ったのが古い方を追い出す。
  */
-class MeOpt : public Base
+class MeMin : public Base
 {
   protected:
-    struct MeOptReplData : ReplacementData
+    struct MeMinReplData : ReplacementData
     {
         bool valid = false;
         uint64_t nextAcc = ME_NO_NEXT;
@@ -34,8 +34,8 @@ class MeOpt : public Base
     };
 
   public:
-    typedef MeOptRPParams Params;
-    MeOpt(const Params &p);
+    typedef MeMinRPParams Params;
+    MeMin(const Params &p);
 
     void invalidate(const std::shared_ptr<ReplacementData>& replacement_data)
         override;

@@ -7,7 +7,7 @@ PipelinedTracePlayer が読むトレース (src/vvc_me/pipelined_trace_player.hh
       slot              uint32  パイプラインのスロット (ファイルはこの昇順に並べる)
       stage             uint8   IME = 1, FME = 2 (VTM のログと同じ番号)
       addr              uint64  64B 境界のバイトアドレス
-      opt_next_acc      uint64  OPT 用: 同じラインの次のアクセスの seq (なければ NO_NEXT)
+      min_next_acc      uint64  最適置換用: 同じラインの次のアクセスの seq (なければ NO_NEXT)
       mv_pred_next_slot uint32  提案手法用: 予測した次の使用スロット (なければ NO_PRED)
       seq               uint32  トレース内の通し番号
   * gem5 の外 (普通の Python) でも gem5 の中でも使えるよう、標準ライブラリだけで書いている
@@ -32,7 +32,7 @@ class TraceRecord:
     slot: int
     stage: int
     addr: int
-    opt_next_acc: int = NO_NEXT
+    min_next_acc: int = NO_NEXT
     mv_pred_next_slot: int = NO_PRED
     seq: int = 0
 
@@ -42,7 +42,7 @@ def write_trace(path: str, records: Iterable[TraceRecord]) -> int:
     n = 0
     with open(path, "wb") as f:
         for r in records:
-            f.write(RECORD.pack(r.slot, r.stage, r.addr, r.opt_next_acc, r.mv_pred_next_slot, r.seq))
+            f.write(RECORD.pack(r.slot, r.stage, r.addr, r.min_next_acc, r.mv_pred_next_slot, r.seq))
             n += 1
     return n
 
@@ -58,8 +58,8 @@ def read_trace(path: str) -> Iterator[TraceRecord]:
 
 def build_records(accesses: Iterable[tuple]) -> List[TraceRecord]:
     """
-    (slot, stage, addr) の列から、seq と OPT 用の次のアクセス (opt_next_acc) を付けたレコードを作る。
-    並びは入力の順 (= OPT の基準の順番)。mv_pred_next_slot は NO_PRED のまま。
+    (slot, stage, addr) の列から、seq と最適置換用の次のアクセス (min_next_acc) を付けたレコードを作る。
+    並びは入力の順 (= 最適置換の基準の順番)。mv_pred_next_slot は NO_PRED のまま。
     """
     acc = list(accesses)
     for slot, stage, addr in acc:

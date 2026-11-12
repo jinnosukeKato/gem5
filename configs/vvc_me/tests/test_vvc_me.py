@@ -69,7 +69,7 @@ class TraceFormatTest(unittest.TestCase):
         recs = build_records([(0, IME, 0x0), (0, IME, 0x40), (1, FME, 0x0), (2, IME, 0x40)])
         self.assertEqual([r.seq for r in recs], [0, 1, 2, 3])
         # ライン 0x0 の次は seq 2、ライン 0x40 の次は seq 3、それ以降はなし
-        self.assertEqual([r.opt_next_acc for r in recs], [2, 3, NO_NEXT, NO_NEXT])
+        self.assertEqual([r.min_next_acc for r in recs], [2, 3, NO_NEXT, NO_NEXT])
 
     def test_build_records_rejects_bad_input(self):
         with self.assertRaises(ValueError):
@@ -274,10 +274,10 @@ class Gem5DeadlineTest(Gem5TestBase):
 
 
 # ---------------------------------------------------------------------------
-# 置換ポリシ (OPT / 提案手法)
+# 置換ポリシ (最適置換 / 提案手法)
 # ---------------------------------------------------------------------------
 def reference_misses(recs, n_sets, ways, policy, protect=True):
-    """MeOptRP / MeMotionRP / LRU と同じ規則のセットアソシアティブ・キャッシュ (逐次)"""
+    """MeMinRP / MeMotionRP / LRU と同じ規則のセットアソシアティブ・キャッシュ (逐次)"""
     sets = [dict() for _ in range(n_sets)]  # line -> [last_t, last_slot, val]
     worst = float("inf")
     misses = 0
@@ -285,7 +285,7 @@ def reference_misses(recs, n_sets, ways, policy, protect=True):
         line = r.addr // LINE_BYTES
         st = sets[line % n_sets]
         now = r.slot
-        val = r.opt_next_acc if policy == "opt" else r.mv_pred_next_slot
+        val = r.min_next_acc if policy == "min" else r.mv_pred_next_slot
         if line not in st:
             misses += 1
             if len(st) >= ways:
@@ -293,7 +293,7 @@ def reference_misses(recs, n_sets, ways, policy, protect=True):
                     last_t, last_slot, v = e
                     if policy == "lru":
                         return 0
-                    if policy == "opt":
+                    if policy == "min":
                         return v
                     if protect and last_slot + 1 >= now:
                         return 0
@@ -319,7 +319,7 @@ class Gem5PolicyTest(Gem5TestBase):
         out = []
         for r in recs:
             pred = NO_PRED if rng.random() < 0.15 else r.slot + rng.randrange(0, 20)
-            out.append(TraceRecord(r.slot, r.stage, r.addr, r.opt_next_acc, pred, r.seq))
+            out.append(TraceRecord(r.slot, r.stage, r.addr, r.min_next_acc, pred, r.seq))
         return out
 
     def check_policy(self, recs, policy, extra=()):
@@ -327,15 +327,15 @@ class Gem5PolicyTest(Gem5TestBase):
         self.assert_ok(code, log)
         return st["system.refcache.demandMisses::total"]
 
-    def test_opt_matches_reference(self):
+    def test_min_matches_reference(self):
         for seed in range(3):
             recs = self.random_records(seed)
-            got = self.check_policy(recs, "opt")
-            self.assertEqual(got, reference_misses(recs, N_SETS, SMALL_CACHE[1], "opt"), f"seed {seed}")
+            got = self.check_policy(recs, "min")
+            self.assertEqual(got, reference_misses(recs, N_SETS, SMALL_CACHE[1], "min"), f"seed {seed}")
 
-    def test_opt_beats_lru(self):
+    def test_min_beats_lru(self):
         recs = self.random_records(7)
-        self.assertLessEqual(self.check_policy(recs, "opt"), self.check_policy(recs, "lru"))
+        self.assertLessEqual(self.check_policy(recs, "min"), self.check_policy(recs, "lru"))
 
     def test_motion_matches_reference(self):
         for seed in range(3):

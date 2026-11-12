@@ -6,7 +6,7 @@
 #include "base/logging.hh"
 #include "mem/packet.hh"
 #include "params/MeMotionRP.hh"
-#include "params/MeOptRP.hh"
+#include "params/MeMinRP.hh"
 #include "sim/cur_tick.hh"
 #include "vvc_me/pipelined_trace_player.hh"
 
@@ -31,64 +31,64 @@ recordOf(const PacketPtr pkt)
 } // anonymous namespace
 
 // ---------------------------------------------------------------------------
-// MeOpt
+// MeMin
 // ---------------------------------------------------------------------------
-MeOpt::MeOpt(const Params &p) : Base(p) {}
+MeMin::MeMin(const Params &p) : Base(p) {}
 
 void
-MeOpt::invalidate(const std::shared_ptr<ReplacementData>& replacement_data)
+MeMin::invalidate(const std::shared_ptr<ReplacementData>& replacement_data)
 {
-    auto d = std::static_pointer_cast<MeOptReplData>(replacement_data);
+    auto d = std::static_pointer_cast<MeMinReplData>(replacement_data);
     d->valid = false;
     d->nextAcc = ME_NO_NEXT;
     d->lastTouchTick = 0;
 }
 
 void
-MeOpt::update(const std::shared_ptr<ReplacementData>& replacement_data,
+MeMin::update(const std::shared_ptr<ReplacementData>& replacement_data,
               const PacketPtr pkt) const
 {
-    auto d = std::static_pointer_cast<MeOptReplData>(replacement_data);
+    auto d = std::static_pointer_cast<MeMinReplData>(replacement_data);
     const TraceFormat *rec = recordOf(pkt);
     d->valid = true;
-    d->nextAcc = rec ? rec->opt_next_acc : ME_NO_NEXT;
+    d->nextAcc = rec ? rec->min_next_acc : ME_NO_NEXT;
     d->lastTouchTick = curTick();
 }
 
 void
-MeOpt::touch(const std::shared_ptr<ReplacementData>& replacement_data,
+MeMin::touch(const std::shared_ptr<ReplacementData>& replacement_data,
              const PacketPtr pkt)
 {
     update(replacement_data, pkt);
 }
 
 void
-MeOpt::touch(const std::shared_ptr<ReplacementData>& replacement_data) const
+MeMin::touch(const std::shared_ptr<ReplacementData>& replacement_data) const
 {
     update(replacement_data, nullptr);
 }
 
 void
-MeOpt::reset(const std::shared_ptr<ReplacementData>& replacement_data,
+MeMin::reset(const std::shared_ptr<ReplacementData>& replacement_data,
              const PacketPtr pkt)
 {
     update(replacement_data, pkt);
 }
 
 void
-MeOpt::reset(const std::shared_ptr<ReplacementData>& replacement_data) const
+MeMin::reset(const std::shared_ptr<ReplacementData>& replacement_data) const
 {
     update(replacement_data, nullptr);
 }
 
 ReplaceableEntry*
-MeOpt::getVictim(const ReplacementCandidates& candidates) const
+MeMin::getVictim(const ReplacementCandidates& candidates) const
 {
     assert(candidates.size() > 0);
     ReplaceableEntry *victim = nullptr;
-    const MeOptReplData *best = nullptr;
+    const MeMinReplData *best = nullptr;
     for (const auto &c : candidates) {
-        auto d = std::static_pointer_cast<MeOptReplData>(c->replacementData);
+        auto d = std::static_pointer_cast<MeMinReplData>(c->replacementData);
         if (!d->valid) {
             return c; // 空きのウェイを最優先
         }
@@ -103,9 +103,9 @@ MeOpt::getVictim(const ReplacementCandidates& candidates) const
 }
 
 std::shared_ptr<ReplacementData>
-MeOpt::instantiateEntry()
+MeMin::instantiateEntry()
 {
-    return std::make_shared<MeOptReplData>();
+    return std::make_shared<MeMinReplData>();
 }
 
 // ---------------------------------------------------------------------------

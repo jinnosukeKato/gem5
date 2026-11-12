@@ -3,9 +3,9 @@ summarize.py
 run.py の出力ディレクトリ (m5out) の stats.txt を集めて、置換ポリシごとの比較表を作る。
 
 ディレクトリ名は <seq>_<容量>_<ポリシ> (例: s201_3MiB_lru) を前提にする。
-同じ <seq>_<容量> の lru と opt があれば、
+同じ <seq>_<容量> の lru と min (最適置換) があれば、
   削減率         = (LRU − X) / LRU                 (DRAM 読み出しバースト数で比較)
-  差を埋めた割合 = (LRU − X) / (LRU − OPT)
+  差を埋めた割合 = (LRU − X) / (LRU − 最適置換)
 を出す。
 
 使い方 (普通の Python で):
@@ -72,11 +72,11 @@ def add_ratios(rows):
         base[(r["seq"], r["cap"])][r["policy"]] = r
     for r in rows:
         g = base[(r["seq"], r["cap"])]
-        lru, opt = g.get("lru"), g.get("opt")
+        lru, min_ = g.get("lru"), g.get("min")
         x = r["dram_read_bursts"]
         r["dram_mib"] = r["dram_read_bursts"] * 64 / (1024 * 1024) if not math.isnan(r["dram_read_bursts"]) else float("nan")
         r["reduction_vs_lru"] = (lru["dram_read_bursts"] - x) / lru["dram_read_bursts"] if lru else float("nan")
-        gap = (lru["dram_read_bursts"] - opt["dram_read_bursts"]) if (lru and opt) else 0
+        gap = (lru["dram_read_bursts"] - min_["dram_read_bursts"]) if (lru and min_) else 0
         r["gap_closed"] = (lru["dram_read_bursts"] - x) / gap if gap > 0 else float("nan")
         r["time_ratio_vs_lru"] = r["sim_seconds"] / lru["sim_seconds"] if lru else float("nan")
         r["row_hit_rate"] = r["dram_row_hits"] / r["dram_read_bursts"] if r["dram_read_bursts"] else float("nan")
@@ -110,7 +110,7 @@ def main():
     rows = add_ratios(collect(a.root))
     if not rows:
         sys.exit(f"no results under {a.root}")
-    order = {"lru": 0, "opt": 1}
+    order = {"lru": 0, "min": 1}
     rows.sort(key=lambda r: (r["seq"], cap_bytes(r["cap"]), order.get(r["policy"], 2), r["policy"]))
 
     show_raw = not a.cmp_only
@@ -137,7 +137,7 @@ def main():
 
     if show_cmp:
         cmp_hdr = f"{'seq':6}{'cap':>8}{'policy':>8}{'DRAM MiB':>10}{'削減率':>8}{'差埋め':>8}{'行ヒット':>8}{'時間比':>8}"
-        print("=== 比較値 (Comparison vs LRU / OPT) ===")
+        print("=== 比較値 (Comparison vs LRU / MIN) ===")
         print(cmp_hdr)
         print("-" * len(cmp_hdr))
         for r in rows:

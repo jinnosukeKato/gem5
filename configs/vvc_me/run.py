@@ -10,7 +10,7 @@ PipelinedTracePlayer で動き探索の参照読み出しを再生し、参照�
     768KiB / 3MiB / 12MiB は 12 ウェイなら 1024 / 4096 / 16384 セットになる
   * DRAM は RoRaBaCoCh の 1 チャネル。トレースのアドレスはこの配置を前提に作る
   * DRAM のデータは保持しない (null = True)。タイミングと統計だけを見る
-  * 置換ポリシは --repl で選ぶ (lru / plru / srrip / brrip / drrip / opt / mv)。詳しくは configs/vvc_me/README.md
+  * 置換ポリシは --repl で選ぶ (lru / plru / srrip / brrip / drrip / min / mv)。詳しくは configs/vvc_me/README.md
 
 使い方 (gem5 のディレクトリで):
   build/NULL/gem5.opt configs/vvc_me/run.py --trace trace.bin
@@ -30,7 +30,7 @@ from m5.objects import (
     LRURP,
     MemCtrl,
     MeMotionRP,
-    MeOptRP,
+    MeMinRP,
     PipelinedTracePlayer,
     Root,
     RRIPRP,
@@ -46,7 +46,7 @@ LINE_BYTES = 64
 DRAM_CHANNEL_SIZE = "32GiB"
 # DRRIP のセットデュエリング: 各ポリシの見本のセットを 32 個ずつ置く (Jaleel et al., ISCA 2010)
 DRRIP_DUELING_SETS = 32
-REPL_POLICIES = ["lru", "plru", "srrip", "brrip", "drrip", "opt", "mv"]
+REPL_POLICIES = ["lru", "plru", "srrip", "brrip", "drrip", "min", "mv"]
 
 
 def parse_args():
@@ -81,7 +81,7 @@ def parse_args():
         choices=REPL_POLICIES,
         default="lru",
         help="置換ポリシ: lru / plru (Tree-PLRU) / srrip / brrip / drrip (RRPV 2 ビット、ヒットで 0) / "
-        "opt (論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
+        "min (最適置換: 論理順を基準にしたセット内 Belady) / mv (提案手法: 動きから予測した次の使用スロット)",
     )
     p.add_argument(
         "--no-cache",
@@ -113,8 +113,8 @@ def make_replacement_policy(args, player):
             replacement_policy_a=BRRIPRP(num_bits=2, hit_priority=True, btp=3),
             replacement_policy_b=RRIPRP(num_bits=2, hit_priority=True),
         )
-    if args.repl == "opt":
-        return MeOptRP()
+    if args.repl == "min":
+        return MeMinRP()
     return MeMotionRP(
         player=player,
         protect_recent=not args.no_protect,

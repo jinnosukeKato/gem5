@@ -3,11 +3,11 @@ from m5.params import *
 from m5.proxy import *
 
 
-class MeOptRP(BaseReplacementPolicy):
-    """OPT: トレースの opt_next_acc (同じラインの次のアクセスの seq) が最も遠いラインを追い出す"""
+class MeMinRP(BaseReplacementPolicy):
+    """最適置換: トレースの min_next_acc (同じラインの次のアクセスの seq) が最も遠いラインを追い出す"""
 
-    type = "MeOptRP"
-    cxx_class = "gem5::replacement_policy::MeOpt"
+    type = "MeMinRP"
+    cxx_class = "gem5::replacement_policy::MeMin"
     cxx_header = "vvc_me/me_replacement_policies.hh"
 
 

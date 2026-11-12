@@ -15,12 +15,12 @@ struct TraceFormat {
     uint32_t slot; // パイプライン内での時間スロット
     uint8_t stage; // 発行されるステージ(IME or FME)
     uint64_t addr; // 64B 境界のバイトアドレス
-    uint64_t opt_next_acc; // OPTが用いる次のアクセス番号
+    uint64_t min_next_acc; // 最適置換が用いる次のアクセス番号
     uint32_t mv_pred_next_slot; // 動きベクトルから予測した次の使用スロット
     uint32_t seq; // トレース内での通し番号
 };
 
-/** opt_next_acc の「次のアクセスなし」 */
+/** min_next_acc の「次のアクセスなし」 */
 constexpr uint64_t ME_NO_NEXT = std::numeric_limits<uint64_t>::max();
 /** mv_pred_next_slot の「予測なし」 */
 constexpr uint32_t ME_NO_PRED = std::numeric_limits<uint32_t>::max();

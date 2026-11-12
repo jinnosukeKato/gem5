@@ -85,7 +85,7 @@ PipelinedTracePlayer::readRecord(TraceFormat &rec)
     rd(rec.slot);
     rd(rec.stage);
     rd(rec.addr);
-    rd(rec.opt_next_acc);
+    rd(rec.min_next_acc);
     rd(rec.mv_pred_next_slot);
     rd(rec.seq);
     return static_cast<bool>(trace);
