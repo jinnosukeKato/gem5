@@ -226,7 +226,7 @@ class Gem5DeadlineTest(Gem5TestBase):
         self.assertEqual(st["system.player.slotsTruncated"], 0)
 
     def test_slots_start_on_schedule(self):
-        # 予算に十分な余裕があれば全部締め切りに間に合い、スロット k は k × 予算 の時刻に始まる
+        # 許容処理時間に十分な余裕があれば全部締め切りに間に合い、スロット k は k × 許容処理時間 の時刻に始まる
         period = 5000
         acc = [(k, IME, k * LINE_BYTES) for k in range(4)]
         code, log, st = self.run_gem5(acc, extra=["--slot-cycles", str(period)])
@@ -234,12 +234,12 @@ class Gem5DeadlineTest(Gem5TestBase):
         self.assertEqual(self.deadline_counts(st), (4, 0, 0))
         self.assertEqual(st["system.player.slots"], 4)
         self.assertEqual(st["system.player.slotsTruncated"], 0)
-        # 最後のスロット (k = 3) は 3 × 予算 より前には始まらない
+        # 最後のスロット (k = 3) は 3 × 許容処理時間 より前には始まらない
         self.assertGreaterEqual(st["simTicks"], 3 * period * self.CLOCK_TICKS)
         self.assertLess(st["simTicks"], 4 * period * self.CLOCK_TICKS)
 
     def test_late_slot_is_not_cut_off_and_delay_is_not_carried(self):
-        # 打ち切らない (既定): スロット 0 は予算を超えるが要求は全部出す。超えた分は late。
+        # 打ち切らない (既定): スロット 0 は許容処理時間を超えるが要求は全部出す。超えた分は late。
         # スロット 1 は スロット 0 が終わり次第始まり、締め切りは自分の開始から測るので間に合う
         period = 300
         acc = [(0, IME, i * 4096) for i in range(40)] + [(1, IME, 0x80000)]

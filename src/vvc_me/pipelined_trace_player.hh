@@ -106,7 +106,7 @@ class PipelinedTracePlayer : public ClockedObject
     const std::string traceFile;
     const std::vector<unsigned> maxOutstanding; // ステージごと
     const std::vector<unsigned> issueWidth;     // ステージごと (1 サイクルあたり)
-    const Cycles slotCycles;                    // 1 スロットの実時間の予算 (0 なら日程なし)
+    const Cycles slotCycles;                    // 1 スロットの許容処理時間 (0 なら日程なし)
     const bool truncate;                        // 締め切りでスロットを打ち切るか
 
     // --- 状態 ---
