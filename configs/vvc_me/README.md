@@ -35,9 +35,9 @@ scons build/NULL/gem5.opt -j 8      # CPU のモデルは使わないので NULL
 
 ```bash
 # 6 本まとめて (エンコード済みなら)
-./scripts/zoo-script/run_pipeline.sh --skip-encode --skip-heatmap   # CAL なら scripts/cal-script/run_pipeline.sh -j 6
+./scripts/run_pipeline.sh --skip-encode --skip-gem5
 # 1 本だけ
-uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_trace \
+uv run --project tracegen python -m vvc_tracegen.gen_gem5_trace \
     build/s201.bin --mv-log build/s201_mv.bin -o build/s201_gem5.bin
 ```
 
@@ -65,11 +65,11 @@ uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.gen_gem5_tr
 
 ```bash
 build/NULL/gem5.opt -d m5out/s201_3MiB_lru configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB
-build/NULL/gem5.opt -d m5out/s201_3MiB_opt configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl opt
+build/NULL/gem5.opt -d m5out/s201_3MiB_min configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl min
 build/NULL/gem5.opt -d m5out/s201_3MiB_mv  configs/vvc_me/run.py --trace ../build/s201_gem5.bin --cache-size 3MiB --repl mv
 
-# グラフは親リポジトリの scripts/plot_gem5_summary.py で summary.csv から描く
-#   uv run ../scripts/plot_gem5_summary.py m5out/summary.csv -o m5out/plots
+# IPSJ89 用の集計・作図は親リポジトリの scripts/ipsj89.py を使用
+#   uv run ../scripts/ipsj89.py
 ```
 
 `summarize.py` はディレクトリ名 `<seq>_<容量>_<ポリシ>` を前提に、同じ `<seq>_<容量>` の `lru` / `min` と比べる。
@@ -156,7 +156,7 @@ python3 -m unittest discover -s configs/vvc_me/tests -v
 実データでの照合は、stage を全部 IME にしたトレースを逐次 (`--max-outstanding 1 1`) に流し、親リポジトリの参照実装と比べる:
 
 ```bash
-uv run --project MemoryAccessHeatmapGenerator python -m vvc_tracegen.cachesim \
+uv run --project tracegen python -m vvc_tracegen.cachesim \
     <trace> --capacity 3MiB --assoc 12 [--policy mv]
 ```
 
