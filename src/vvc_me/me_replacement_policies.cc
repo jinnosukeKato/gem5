@@ -113,8 +113,7 @@ MeMin::instantiateEntry()
 // ---------------------------------------------------------------------------
 MeMotion::MeMotion(const Params &p)
     : Base(p),
-      player(p.player),
-      protectRecent(p.protect_recent)
+      player(p.player)
 {
     fatal_if(!player, "MeMotionRP needs player (PipelinedTracePlayer)");
 }
@@ -129,7 +128,7 @@ uint64_t
 MeMotion::score(const MeMotionReplData &d, uint32_t cur) const
 {
     const uint64_t worst = std::numeric_limits<uint64_t>::max();
-    if (protectRecent && uint64_t(d.lastSlot) + 1 >= cur) {
+    if (uint64_t(d.lastSlot) + 1 >= cur) {
         return 0; // 直前のスロットまでに触ったライン
     }
     if (d.predSlot == ME_NO_PRED || d.predSlot < cur) {

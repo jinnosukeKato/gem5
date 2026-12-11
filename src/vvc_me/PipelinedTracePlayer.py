@@ -17,8 +17,3 @@ class PipelinedTracePlayer(ClockedObject):
         "Real-time budget per pipeline slot. 0: no schedule (each slot starts when the previous one finishes); "
         ">0: slot k starts at max(k * slot_cycles, end of the previous slot); its deadline is start + slot_cycles",
     )
-    truncate = Param.Bool(
-        False,
-        "With slot_cycles > 0: cut a slot off at its deadline and drop the requests not yet issued "
-        "(the next slot starts on schedule). False: never drop; count requests answered after the deadline as late",
-    )

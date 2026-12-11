@@ -60,7 +60,7 @@ class MeMin : public Base
  * 提案手法: 動きから予測した次の使用スロット (トレースの mv_pred_next_slot) で置換する。
  *
  * 追い出すときのスコア (大きいほど先に追い出す):
- *   - 直前のスロットまでに触ったライン (protect_recent): 0 (最も近い扱い。同じ CTU の FME や
+ *   - 直前のスロットまでに触ったライン: 0 (最も近い扱い。同じ CTU の FME や
  *     隣の CTU の再利用は予測の対象外のため)
  *   - 予測なし / 予測したスロットを過ぎた: 最大
  *   - それ以外: d = 予測スロット - 現在のスロット
@@ -103,7 +103,6 @@ class MeMotion : public Base
     uint64_t score(const MeMotionReplData &d, uint32_t now) const;
 
     PipelinedTracePlayer *player;
-    const bool protectRecent;
 };
 
 } // namespace replacement_policy

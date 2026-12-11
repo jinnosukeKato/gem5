@@ -210,20 +210,20 @@ class Gem5PlayerTest(Gem5TestBase):
 
 @unittest.skipUnless(GEM5.exists(), f"gem5 binary not found: {GEM5}")
 class Gem5DeadlineTest(Gem5TestBase):
-    """--slot-cycles: 実時間の日程でスロットを始め、締め切りで打ち切る"""
+    """--slot-cycles: 実時間の日程でスロットを始め、締め切りミスを測る"""
 
     CLOCK_TICKS = 1667  # 600MHz の 1 サイクル [tick]
 
     def deadline_counts(self, st):
         get = lambda k: st.get(f"system.player.{k}::IME", 0) + st.get(f"system.player.{k}::FME", 0)
-        return get("deadlineOnTime"), get("deadlineLate"), get("deadlineDropped")
+        return get("deadlineOnTime"), get("deadlineLate")
 
     def test_without_schedule_all_on_time(self):
         acc = [(0, IME, 0x0), (1, IME, 0x40), (2, FME, 0x80)]
         code, log, st = self.run_gem5(acc)
         self.assert_ok(code, log)
-        self.assertEqual(self.deadline_counts(st), (3, 0, 0))
-        self.assertEqual(st["system.player.slotsTruncated"], 0)
+        self.assertEqual(self.deadline_counts(st), (3, 0))
+        self.assertEqual(st["system.player.slotsOverBudget"], 0)
 
     def test_slots_start_on_schedule(self):
         # 許容処理時間に十分な余裕があれば全部締め切りに間に合い、スロット k は k × 許容処理時間 の時刻に始まる
@@ -231,52 +231,31 @@ class Gem5DeadlineTest(Gem5TestBase):
         acc = [(k, IME, k * LINE_BYTES) for k in range(4)]
         code, log, st = self.run_gem5(acc, extra=["--slot-cycles", str(period)])
         self.assert_ok(code, log)
-        self.assertEqual(self.deadline_counts(st), (4, 0, 0))
+        self.assertEqual(self.deadline_counts(st), (4, 0))
         self.assertEqual(st["system.player.slots"], 4)
-        self.assertEqual(st["system.player.slotsTruncated"], 0)
+        self.assertEqual(st["system.player.slotsOverBudget"], 0)
         # 最後のスロット (k = 3) は 3 × 許容処理時間 より前には始まらない
         self.assertGreaterEqual(st["simTicks"], 3 * period * self.CLOCK_TICKS)
         self.assertLess(st["simTicks"], 4 * period * self.CLOCK_TICKS)
 
     def test_late_slot_is_not_cut_off_and_delay_is_not_carried(self):
-        # 打ち切らない (既定): スロット 0 は許容処理時間を超えるが要求は全部出す。超えた分は late。
+        # スロット 0 は許容処理時間を超えるが要求は全部出す。超えた分は late。
         # スロット 1 は スロット 0 が終わり次第始まり、締め切りは自分の開始から測るので間に合う
         period = 300
         acc = [(0, IME, i * 4096) for i in range(40)] + [(1, IME, 0x80000)]
         code, log, st = self.run_gem5(acc, extra=["--slot-cycles", str(period), "--max-outstanding", "1", "1"])
         self.assert_ok(code, log)
-        on_time, late, dropped = self.deadline_counts(st)
-        self.assertEqual(dropped, 0)
+        on_time, late = self.deadline_counts(st)
         self.assertEqual(on_time + late, len(acc))
         self.assertGreater(late, 0)
         self.assertEqual(st["system.player.slotsOverBudget"], 1)  # スロット 0 だけ
-        self.assertEqual(st["system.player.slotsTruncated"], 0)
         self.assertEqual(st["system.refcache.demandAccesses::total"], len(acc))
-
-    def test_deadline_cuts_off_slot(self):
-        # 未完了 1 本で DRAM から 40 本読むスロットは 300 サイクルでは終わらない → 打ち切り。
-        # 出せなかった要求は dropped、出したが返っていない要求は late。次のスロットは日程どおりに始まり間に合う
-        period = 300
-        acc = [(0, IME, i * 4096) for i in range(40)] + [(1, IME, 0x80000)]
-        code, log, st = self.run_gem5(
-            acc, extra=["--slot-cycles", str(period), "--max-outstanding", "1", "1", "--truncate"]
-        )
-        self.assert_ok(code, log)
-        on_time, late, dropped = self.deadline_counts(st)
-        self.assertEqual(on_time + late + dropped, len(acc))
-        self.assertGreater(dropped, 0)
-        self.assertEqual(late, 1)  # 締め切りの時点で 1 本だけ出ていた
-        self.assertEqual(st["system.player.slotsTruncated"], 1)
-        self.assertEqual(st["system.player.slots"], 2)
-        # 打ち切った要求はキャッシュに届かない
-        self.assertEqual(st["system.refcache.demandAccesses::total"], on_time + late)
-        self.assertEqual(st["system.player.requests::IME"], on_time + late)
 
 
 # ---------------------------------------------------------------------------
 # 置換ポリシ (最適置換 / 提案手法)
 # ---------------------------------------------------------------------------
-def reference_misses(recs, n_sets, ways, policy, protect=True):
+def reference_misses(recs, n_sets, ways, policy):
     """MeMinRP / MeMotionRP / LRU と同じ規則のセットアソシアティブ・キャッシュ (逐次)"""
     sets = [dict() for _ in range(n_sets)]  # line -> [last_t, last_slot, val]
     worst = float("inf")
@@ -295,7 +274,7 @@ def reference_misses(recs, n_sets, ways, policy, protect=True):
                         return 0
                     if policy == "min":
                         return v
-                    if protect and last_slot + 1 >= now:
+                    if last_slot + 1 >= now:
                         return 0
                     if v == NO_PRED or v < now:
                         return worst
@@ -337,28 +316,33 @@ class Gem5PolicyTest(Gem5TestBase):
         recs = self.random_records(7)
         self.assertLessEqual(self.check_policy(recs, "min"), self.check_policy(recs, "lru"))
 
+    def test_drrip_runs(self):
+        recs = self.random_records(0)
+        misses = self.check_policy(recs, "drrip")
+        self.assertGreater(misses, 0)
+        self.assertLess(misses, len(recs))
+
     def test_motion_matches_reference(self):
         for seed in range(3):
             recs = self.random_records(seed)
-            for extra, kw in (((), {}), (("--no-protect",), {"protect": False})):
-                got = self.check_policy(recs, "mv", extra)
-                self.assertEqual(got, reference_misses(recs, N_SETS, SMALL_CACHE[1], "mv", **kw), f"seed {seed} {extra}")
+            got = self.check_policy(recs, "mv")
+            self.assertEqual(got, reference_misses(recs, N_SETS, SMALL_CACHE[1], "mv"), f"seed {seed}")
 
     def test_motion_evicts_expired_prediction_first(self):
         # セット 0 に 12 ウェイ分入れる。ライン 0 だけ予測が過去 (スロット 0)、他は遠い未来。
-        # 13 本目を入れると ライン 0 が追い出され、最後に読むとミスになる (保護しない設定)
+        # スロット 5 で 13 本目を入れると ライン 0 が追い出され、最後に読むとミスになる
         ways = SMALL_CACHE[1]
         lines = [i * SAME_SET_STRIDE for i in range(ways + 1)]
         recs = [TraceRecord(0, IME, lines[0], NO_NEXT, 0, 0)]
         recs += [TraceRecord(0, IME, a, NO_NEXT, 1000, i + 1) for i, a in enumerate(lines[1:ways])]
         recs += [TraceRecord(5, IME, lines[ways], NO_NEXT, 1000, ways), TraceRecord(6, IME, lines[0], NO_NEXT, 1000, ways + 1)]
-        misses = self.check_policy(recs, "mv", ["--no-protect"])
+        misses = self.check_policy(recs, "mv")
         self.assertEqual(misses, ways + 2)  # 初回の 13 本 + 追い出されたライン 0
         # LRU でもライン 0 (最も古い) が追い出されるので同じ。予測が遠いのが ライン 0 だけなら LRU と結果が分かれる
         recs2 = [TraceRecord(0, IME, lines[0], NO_NEXT, 6, 0)]
         recs2 += [TraceRecord(0, IME, a, NO_NEXT, NO_PRED, i + 1) for i, a in enumerate(lines[1:ways])]
         recs2 += [TraceRecord(5, IME, lines[ways], NO_NEXT, 1000, ways), TraceRecord(6, IME, lines[0], NO_NEXT, 1000, ways + 1)]
-        self.assertEqual(self.check_policy(recs2, "mv", ["--no-protect"]), ways + 1)  # ライン 0 は残る
+        self.assertEqual(self.check_policy(recs2, "mv"), ways + 1)  # ライン 0 は残る
         self.assertEqual(self.check_policy(recs2, "lru"), ways + 2)
 
 

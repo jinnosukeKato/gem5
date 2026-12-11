@@ -19,4 +19,3 @@ class MeMotionRP(BaseReplacementPolicy):
     cxx_header = "vvc_me/me_replacement_policies.hh"
 
     player = Param.PipelinedTracePlayer("Trace player that provides the current pipeline slot")
-    protect_recent = Param.Bool(True, "Treat lines touched in the previous slot or later as the nearest")

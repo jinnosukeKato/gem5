@@ -28,14 +28,11 @@ PipelinedTracePlayer::PipelinedTracePlayer(const Params &p)
       maxOutstanding(p.max_outstanding),
       issueWidth(p.issue_width),
       slotCycles(p.slot_cycles),
-      truncate(p.truncate),
       queues(NUM_STAGES),
       outstanding(NUM_STAGES, 0),
       // イベントで呼ぶ関数をラムダで包む。name は統計やデバッグ表示用
       tickEvent([this] { tick(); }, name() + ".tickEvent"),
       slotStartEvent([this] { startNextSlot(); }, name() + ".slotStartEvent"),
-      slotDeadlineEvent([this] { slotDeadlinePassed(); },
-                        name() + ".slotDeadlineEvent"),
       stats(this)
 {
     fatal_if(maxOutstanding.size() != NUM_STAGES,
@@ -133,21 +130,14 @@ void
 PipelinedTracePlayer::startNextSlot()
 {
     if (!loadNextSlot()) {
-        traceDone = true;
-        finishIfDone();
+        exitSimLoop("PipelinedTracePlayer: trace finished");
         return;
     }
     slotStart = curTick();
     slotActive = true;
-    curSlotOutstanding = 0;
-    if (slotCycles > 0) {
-        slotDeadline = slotStart + cyclesToTicks(slotCycles);
-        if (truncate) {
-            schedule(slotDeadlineEvent, slotDeadline);
-        }
-    } else {
-        slotDeadline = MaxTick;
-    }
+    slotDeadline = (slotCycles > 0)
+        ? slotStart + cyclesToTicks(slotCycles)
+        : MaxTick;
     scheduleTick();
 }
 
@@ -159,13 +149,12 @@ PipelinedTracePlayer::endSlot()
     slotActive = false;
     stats.slots++;
     if (curTick() > slotDeadline) {
-        stats.slotsOverBudget++; // 打ち切ったスロットはちょうど締め切りで終わるので数えない
+        stats.slotsOverBudget++;
     }
     stats.slotCycles.sample(ticksToCycles(curTick() - slotStart));
 
     if (!haveLookahead) {
-        traceDone = true;
-        finishIfDone();
+        exitSimLoop("PipelinedTracePlayer: trace finished");
         return;
     }
     if (slotCycles == 0) {
@@ -180,37 +169,6 @@ PipelinedTracePlayer::endSlot()
     } else {
         schedule(slotStartEvent, start);
     }
-}
-
-void
-PipelinedTracePlayer::slotDeadlinePassed()
-{
-    // 締め切り: まだ出していない要求は捨てる (探索の打ち切り)。
-    // 出したが返っていない要求は、返ってきたときに late として数える
-    assert(slotActive);
-    for (unsigned s = 0; s < NUM_STAGES; s++) {
-        stats.deadlineDropped[s] += queues[s].size();
-        queues[s].clear();
-    }
-    stats.slotsTruncated++;
-    DPRINTF(PipelinedTracePlayer, "slot %d: deadline passed (%d in flight)\n",
-            curSlot, curSlotOutstanding);
-    curSlotOutstanding = 0;
-    endSlot();
-}
-
-void
-PipelinedTracePlayer::finishIfDone()
-{
-    if (!traceDone || retryPkt) {
-        return;
-    }
-    for (unsigned n : outstanding) {
-        if (n > 0) {
-            return; // 遅れた応答がまだ返ってくる
-        }
-    }
-    exitSimLoop("PipelinedTracePlayer: trace finished");
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +189,7 @@ PipelinedTracePlayer::makePacket(const TraceFormat &rec)
     pkt->allocate(); // 読み出したデータを受け取る領域
 
     // レスポンスでステージ・発行時刻・締め切りが分かるように、送り手の情報を積む
-    pkt->pushSenderState(new PlayerSenderState(rec.stage, curTick(), curSlot,
+    pkt->pushSenderState(new PlayerSenderState(rec.stage, curTick(),
                                                slotDeadline));
     return pkt;
 }
@@ -252,7 +210,6 @@ PipelinedTracePlayer::tick()
             PacketPtr pkt = makePacket(queues[s].front());
             queues[s].pop_front();
             outstanding[s]++;
-            curSlotOutstanding++;
             issued++;
             stats.requests[s]++;
 
@@ -279,7 +236,6 @@ PipelinedTracePlayer::handleRetry()
         return;
     }
     scheduleTick();
-    finishIfDone();
 }
 
 // ---------------------------------------------------------------------------
@@ -298,23 +254,11 @@ PipelinedTracePlayer::handleResponse(PacketPtr pkt)
     } else {
         stats.deadlineLate[s]++;
     }
-    // いま処理中のスロットの要求か (締め切りを過ぎたスロットの遅れた応答は数えない)
-    if (slotActive && state->slot == curSlot) {
-        assert(curSlotOutstanding > 0);
-        curSlotOutstanding--;
-    }
     delete state;
     delete pkt; // Request は shared_ptr なので自動で解放される
 
     if (slotActive && slotFinished()) {
-        if (slotDeadlineEvent.scheduled()) {
-            deschedule(slotDeadlineEvent);
-        }
         endSlot();
-        return;
-    }
-    if (traceDone) {
-        finishIfDone();
         return;
     }
 
@@ -342,7 +286,12 @@ PipelinedTracePlayer::slotFinished() const
     if (retryPkt || hasPendingWork()) {
         return false;
     }
-    return curSlotOutstanding == 0;
+    for (unsigned n : outstanding) {
+        if (n > 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void
@@ -387,17 +336,13 @@ PipelinedTracePlayer::PlayerStats::PlayerStats(statistics::Group *parent)
                "Requests answered by the deadline of their slot, per stage"),
       ADD_STAT(deadlineLate, statistics::units::Count::get(),
                "Requests answered after the deadline of their slot, per stage"),
-      ADD_STAT(deadlineDropped, statistics::units::Count::get(),
-               "Requests not issued by the deadline (search cut off), per stage"),
-      ADD_STAT(slotsTruncated, statistics::units::Count::get(),
-               "Slots cut off at their deadline"),
       ADD_STAT(slotsOverBudget, statistics::units::Count::get(),
-               "Slots that finished after their deadline (without truncation)")
+               "Slots that finished after their deadline")
 {
     requests.init(NUM_STAGES);
     requests.subname(stageIndex(IME), "IME");
     requests.subname(stageIndex(FME), "FME");
-    for (auto *v : {&deadlineOnTime, &deadlineLate, &deadlineDropped}) {
+    for (auto *v : {&deadlineOnTime, &deadlineLate}) {
         v->init(NUM_STAGES);
         v->subname(stageIndex(IME), "IME");
         v->subname(stageIndex(FME), "FME");

@@ -32,11 +32,8 @@ namespace gem5
  * - スロット k は「最初のスロットの開始 + k × slot_cycles」より前には始めない。
  *   それより遅れていれば、前のスロットが終わり次第すぐ始める
  * - スロットの締め切り = 実際の開始 + slot_cycles (遅れは次のスロットの締め切りに持ち越さない)
- * - truncate = false (既定): 打ち切らない。スロットの要求は全部出し、締め切りの後に返った要求を late と数える
+ * - スロットの要求は打ち切らず全部出し、締め切りまでに返った (onTime) / 遅れて返った (late) に分けて数える
  *   (要求の流れがポリシによらず同じになる)
- * - truncate = true: 締め切りでスロットを打ち切り、まだ出していない要求は捨てる (dropped)。
- *   次のスロットは日程どおりに始める
- * - 要求は 締め切りまでに返った (onTime) / 遅れて返った (late) / 打ち切られた (dropped) に分けて数える
  */
 class PipelinedTracePlayer : public ClockedObject
 {
@@ -75,13 +72,11 @@ class PipelinedTracePlayer : public ClockedObject
      */
     struct PlayerSenderState : public Packet::SenderState
     {
-        PlayerSenderState(uint8_t stage, Tick issued, uint32_t slot,
-                          Tick deadline)
-            : stage(stage), issued(issued), slot(slot), deadline(deadline)
+        PlayerSenderState(uint8_t stage, Tick issued, Tick deadline)
+            : stage(stage), issued(issued), deadline(deadline)
         {}
         uint8_t stage;
         Tick issued;
-        uint32_t slot;  // 要求を出したスロット
         Tick deadline;  // そのスロットの締め切り (日程なしなら MaxTick)
     };
 
@@ -91,8 +86,6 @@ class PipelinedTracePlayer : public ClockedObject
     bool loadNextSlot();
     void startNextSlot();
     void endSlot();
-    void slotDeadlinePassed();
-    void finishIfDone();
     PacketPtr makePacket(const TraceFormat &rec);
     void handleResponse(PacketPtr pkt);
     void handleRetry();
@@ -107,7 +100,6 @@ class PipelinedTracePlayer : public ClockedObject
     const std::vector<unsigned> maxOutstanding; // ステージごと
     const std::vector<unsigned> issueWidth;     // ステージごと (1 サイクルあたり)
     const Cycles slotCycles;                    // 1 スロットの許容処理時間 (0 なら日程なし)
-    const bool truncate;                        // 締め切りでスロットを打ち切るか
 
     // --- 状態 ---
     std::ifstream trace;
@@ -121,13 +113,10 @@ class PipelinedTracePlayer : public ClockedObject
     Tick scheduleBase = 0;         // 日程の原点 (最初のスロットの開始)
     uint32_t firstSlot = 0;        // トレースの最初のスロット番号
     bool slotActive = false;       // いまのスロットの要求を出している最中か
-    bool traceDone = false;        // 全スロットを処理し終えた (遅れた応答を待つだけ)
-    unsigned curSlotOutstanding = 0; // いまのスロットで出して未完了の要求の数
     PacketPtr retryPkt = nullptr; // 送信を断られて再送待ちのパケット
 
     EventFunctionWrapper tickEvent;
     EventFunctionWrapper slotStartEvent;    // 日程どおりに次のスロットを始める
-    EventFunctionWrapper slotDeadlineEvent;  // スロットの締め切り (打ち切り)
 
     // --- 統計 ---
     struct PlayerStats : public statistics::Group
@@ -140,9 +129,7 @@ class PipelinedTracePlayer : public ClockedObject
         // 締め切り (slot_cycles > 0 のときだけ意味がある。日程なしなら全部 onTime)
         statistics::Vector deadlineOnTime;  // 締め切りまでに返った要求
         statistics::Vector deadlineLate;    // 締め切りの後に返った要求
-        statistics::Vector deadlineDropped; // 締め切りまでに出せず打ち切った要求
-        statistics::Scalar slotsTruncated;  // 締め切りで打ち切ったスロット (truncate のとき)
-        statistics::Scalar slotsOverBudget; // 締め切りの後に終わったスロット (打ち切らないとき)
+        statistics::Scalar slotsOverBudget; // 締め切りの後に終わったスロット
     } stats;
 
   public:
